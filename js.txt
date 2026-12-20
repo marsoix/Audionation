@@ -1,0 +1,18 @@
+// Cloudflare Pages Function → actúa como proxy seguro a Deezer
+export async function onRequestGet({ request }) {
+  const url = new URL(request.url);
+  const q = url.searchParams.get('q') || '';
+  const type = url.searchParams.get('type') || 'artist'; // 'artist' | 'track'
+
+  const endpoint = `https://api.deezer.com/search/${encodeURIComponent(type)}?q=${encodeURIComponent(q)}&limit=20`;
+  const resp = await fetch(endpoint, { headers: { 'Accept': 'application/json' } });
+  const data = await resp.json();
+
+  return new Response(JSON.stringify(data), {
+    headers: {
+      'Content-Type': 'application/json',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'public, max-age=60' // cachea 1 min → menos llamadas a Deezer
+    }
+  });
+}

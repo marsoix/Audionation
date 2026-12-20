@@ -1,632 +1,87 @@
-<!DOCTYPE html>
-<html lang="es">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Explorador de Artistas · Astro</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
-    <style>
-        /* ============================================
-           ASTRO DESIGN TOKENS
-           ============================================ */
-        :root {
-            /* Colors */
-            --primary: #ff5d01;
-            --primary-deep: #ff7a2f;
-            --primary-soft: #7b320d;
-            --on-primary: #ffffff;
-            --ink: #f5f5f5;
-            --ink-secondary: #d0cfd5;
-            --muted: #a3a1ad;
-            --canvas: #0f0e17;
-            --surface: #171625;
-            --surface-strong: #211f2f;
-            --hairline: #2a2738;
-            --hairline-strong: #575462;
-            --accent: #6d28d9;
-            --success: #4ade80;
-            --warning: #fbbf24;
-            --danger: #f87171;
+<script>
+  const ARTISTAS_VIP = {
+    "jazz": [21822],
+    "techno": [13],
+    "rock": [12],
+    "electronic": [2749]
+  };
 
-            /* Spacing */
-            --xxs: 2px;
-            --xs: 4px;
-            --sm: 8px;
-            --md: 12px;
-            --lg: 16px;
-            --xl: 24px;
-            --xxl: 32px;
-            --huge: 64px;
+  // Cliente JSONP: evita el bloqueo de CORS de Deezer
+  function deezerJsonp(path) {
+    return new Promise((resolve, reject) => {
+      const cb = 'dz_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
+      const script = document.createElement('script');
+      window[cb] = (data) => { resolve(data); delete window[cb]; script.remove(); };
+      script.onerror = () => { reject(new Error('JSONP network error')); delete window[cb]; script.remove(); };
+      script.src = `https://api.deezer.com/${path}${path.includes('?') ? '&' : '?'}output=jsonp&callback=${cb}`;
+      document.head.appendChild(script);
+    });
+  }
 
-            /* Radius */
-            --radius-xs: 4px;
-            --radius-sm: 6px;
-            --radius-md: 8px;
-            --radius-lg: 12px;
-            --radius-xl: 16px;
-            --radius-pill: 9999px;
-        }
+  async function buscarArtistasCurados(termino) {
+    const datos = await deezerJsonp(`search/artist?q=${encodeURIComponent(termino)}`);
+    let resultados = (datos && datos.data) ? datos.data : [];
 
-        /* ============================================
-           RESET & BASE
-           ============================================ */
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
+    const vips = ARTISTAS_VIP[termino.toLowerCase()] || [];
+    if (vips.length > 0) {
+      const artistasVip = (await Promise.all(
+        vips.map(id => deezerJsonp(`artist/${id}`))
+      )).filter(a => a && a.id && !a.error); // descarta IDs inexistentes
 
-        html {
-            font-size: 16px;
-            -webkit-font-smoothing: antialiased;
-            -moz-osx-font-smoothing: grayscale;
-        }
+      const idsVip = new Set(artistasVip.map(a => a.id));
+      resultados = [...artistasVip, ...resultados.filter(a => !idsVip.has(a.id))];
+    }
+    return resultados.slice(0, 10);
+  }
 
-        body {
-            font-family: 'Inter', -apple-system, 'Segoe UI', sans-serif;
-            font-size: 15px;
-            font-weight: 400;
-            line-height: 1.5;
-            letter-spacing: 0;
-            color: var(--ink);
-            background-color: var(--canvas);
-            min-height: 100vh;
-        }
-
-        /* ============================================
-           LAYOUT
-           ============================================ */
-        .container {
-            max-width: 1100px;
-            margin: 0 auto;
-            padding: var(--huge) var(--xxl);
-        }
-
-        /* ============================================
-           TYPOGRAPHY
-           ============================================ */
-        .display-lg {
-            font-family: 'Inter', sans-serif;
-            font-size: 32px;
-            font-weight: 600;
-            line-height: 1.12;
-            letter-spacing: -0.6px;
-            color: var(--ink);
-        }
-
-        .heading-sm {
-            font-family: 'Inter', sans-serif;
-            font-size: 18px;
-            font-weight: 600;
-            line-height: 1.35;
-            letter-spacing: 0;
-            color: var(--ink);
-        }
-
-        .body-md {
-            font-family: 'Inter', -apple-system, 'Segoe UI', sans-serif;
-            font-size: 15px;
-            font-weight: 400;
-            line-height: 1.5;
-            color: var(--ink);
-        }
-
-        .caption {
-            font-family: 'Inter', -apple-system, 'Segoe UI', sans-serif;
-            font-size: 13px;
-            font-weight: 400;
-            line-height: 1.45;
-            color: var(--muted);
-        }
-
-        .micro {
-            font-family: 'Inter', -apple-system, 'Segoe UI', sans-serif;
-            font-size: 11px;
-            font-weight: 500;
-            line-height: 1.35;
-            letter-spacing: 0.8px;
-            text-transform: uppercase;
-        }
-
-        .text-muted { color: var(--muted); }
-        .text-secondary { color: var(--ink-secondary); }
-        .text-primary { color: var(--primary); }
-
-        /* ============================================
-           HEADER
-           ============================================ */
-        header {
-            margin-bottom: var(--huge);
-            padding-bottom: var(--xxl);
-            border-bottom: 1px solid var(--hairline);
-        }
-
-        .eyebrow {
-            display: inline-flex;
-            align-items: center;
-            gap: var(--sm);
-            margin-bottom: var(--lg);
-        }
-
-        .eyebrow-dot {
-            width: 6px;
-            height: 6px;
-            border-radius: 50%;
-            background-color: var(--primary);
-        }
-
-        .eyebrow-text {
-            font-size: 11px;
-            font-weight: 500;
-            letter-spacing: 1.2px;
-            text-transform: uppercase;
-            color: var(--muted);
-        }
-
-        header h1 {
-            margin-bottom: var(--md);
-        }
-
-        header h1 .accent {
-            color: var(--primary);
-        }
-
-        header p {
-            color: var(--muted);
-            max-width: 560px;
-        }
-
-        /* ============================================
-           SEARCH BOX
-           ============================================ */
-        .search-box {
-            display: flex;
-            gap: var(--md);
-            margin-bottom: var(--huge);
-            max-width: 640px;
-        }
-
-        .search-input {
-            flex: 1;
-            padding: 12px 16px;
-            background-color: var(--surface);
-            border: 1px solid var(--hairline);
-            border-radius: var(--radius-md);
-            color: var(--ink);
-            font-family: inherit;
-            font-size: 15px;
-            font-weight: 400;
-            line-height: 1.5;
-            transition: border-color 0.15s ease, background-color 0.15s ease;
-        }
-
-        .search-input::placeholder {
-            color: var(--muted);
-        }
-
-        .search-input:focus {
-            outline: none;
-            border-color: var(--hairline-strong);
-            background-color: var(--surface-strong);
-        }
-
-        .btn-primary {
-            padding: 10px 18px;
-            background-color: var(--primary);
-            color: var(--on-primary);
-            border: none;
-            border-radius: var(--radius-pill);
-            font-family: inherit;
-            font-size: 15px;
-            font-weight: 500;
-            line-height: 1.5;
-            cursor: pointer;
-            transition: background-color 0.15s ease;
-            white-space: nowrap;
-        }
-
-        .btn-primary:hover {
-            background-color: var(--primary-deep);
-        }
-
-        .btn-primary:active {
-            transform: translateY(1px);
-        }
-
-        .btn-primary:disabled {
-            opacity: 0.5;
-            cursor: not-allowed;
-        }
-
-        /* ============================================
-           ARTISTS GRID
-           ============================================ */
-        .artists-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-            gap: var(--lg);
-        }
-
-        .artist-card {
-            background-color: var(--surface);
-            border: 1px solid var(--hairline);
-            border-radius: var(--radius-md);
-            padding: var(--lg);
-            transition: border-color 0.15s ease, background-color 0.15s ease;
-            display: flex;
-            flex-direction: column;
-            gap: var(--md);
-        }
-
-        .artist-card:hover {
-            background-color: var(--surface-strong);
-            border-color: var(--hairline-strong);
-        }
-
-        .artist-card.vip {
-            border-color: var(--primary-soft);
-        }
-
-        .artist-card.vip:hover {
-            border-color: var(--primary);
-        }
-
-        .artist-image-wrap {
-            position: relative;
-            width: 100%;
-            aspect-ratio: 1;
-            border-radius: var(--radius-sm);
-            overflow: hidden;
-            background-color: var(--canvas);
-        }
-
-        .artist-image {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            display: block;
-        }
-
-        .artist-meta {
-            display: flex;
-            flex-direction: column;
-            gap: var(--xs);
-        }
-
-        .artist-name {
-            font-size: 18px;
-            font-weight: 600;
-            line-height: 1.35;
-            color: var(--ink);
-        }
-
-        .artist-fans {
-            font-size: 13px;
-            color: var(--muted);
-        }
-
-        /* ============================================
-           VIP BADGE (quiet badge con primary-soft)
-           ============================================ */
-        .vip-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: var(--xs);
-            padding: 4px 10px;
-            background-color: var(--primary-soft);
-            color: var(--primary);
-            border-radius: var(--radius-pill);
-            font-size: 11px;
-            font-weight: 500;
-            letter-spacing: 0.8px;
-            text-transform: uppercase;
-            width: fit-content;
-        }
-
-        .vip-badge::before {
-            content: '';
-            width: 4px;
-            height: 4px;
-            border-radius: 50%;
-            background-color: var(--primary);
-        }
-
-        /* ============================================
-           CALLOUTS (loading / error / empty)
-           ============================================ */
-        .callout {
-            background-color: var(--canvas);
-            border: 1px solid var(--hairline);
-            border-radius: var(--radius-lg);
-            padding: 20px;
-            text-align: center;
-            color: var(--muted);
-            font-size: 15px;
-        }
-
-        .callout.error {
-            border-color: var(--hairline);
-            color: var(--danger);
-        }
-
-        .callout .error-title {
-            color: var(--danger);
-            font-weight: 600;
-            margin-bottom: var(--xs);
-        }
-
-        .callout .error-body {
-            color: var(--muted);
-            font-size: 13px;
-        }
-
-        /* Loading indicator */
-        .loading-indicator {
-            display: inline-flex;
-            align-items: center;
-            gap: var(--md);
-            color: var(--muted);
-            font-size: 14px;
-        }
-
-        .loading-dots {
-            display: inline-flex;
-            gap: 4px;
-        }
-
-        .loading-dots span {
-            width: 6px;
-            height: 6px;
-            border-radius: 50%;
-            background-color: var(--primary);
-            animation: pulse 1.2s infinite ease-in-out;
-        }
-
-        .loading-dots span:nth-child(2) { animation-delay: 0.15s; }
-        .loading-dots span:nth-child(3) { animation-delay: 0.3s; }
-
-        @keyframes pulse {
-            0%, 80%, 100% { opacity: 0.3; transform: scale(0.8); }
-            40% { opacity: 1; transform: scale(1); }
-        }
-
-        /* ============================================
-           FOOTER / META
-           ============================================ */
-        .results-meta {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: var(--lg);
-            padding-bottom: var(--md);
-            border-bottom: 1px solid var(--hairline);
-        }
-
-        .results-count {
-            font-size: 13px;
-            color: var(--muted);
-        }
-
-        .results-count strong {
-            color: var(--ink);
-            font-weight: 500;
-        }
-
-        /* ============================================
-           RESPONSIVE
-           ============================================ */
-        @media (max-width: 1199px) {
-            .container {
-                padding: var(--xxl) var(--xl);
-            }
-            .display-lg {
-                font-size: 26px;
-                letter-spacing: -0.3px;
-            }
-            .artists-grid {
-                grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-            }
-        }
-
-        @media (max-width: 767px) {
-            .container {
-                padding: var(--xl) var(--lg);
-            }
-            .display-lg {
-                font-size: 24px;
-            }
-            .search-box {
-                flex-direction: column;
-            }
-            .btn-primary {
-                width: 100%;
-                padding: 12px 18px;
-            }
-            .artists-grid {
-                grid-template-columns: 1fr;
-            }
-            header {
-                margin-bottom: var(--xxl);
-                padding-bottom: var(--lg);
-            }
-        }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <header>
-            <div class="eyebrow">
-                <span class="eyebrow-dot"></span>
-                <span class="eyebrow-text">Music Explorer · v1.0</span>
+  function mostrarResultados(artistas, termino) {
+    const resultsDiv = document.getElementById('results');
+    if (!artistas.length) {
+      resultsDiv.innerHTML = `<div class="callout"><div class="error-title">Sin resultados</div><div class="error-body">No encontramos artistas para "${termino}".</div></div>`;
+      return;
+    }
+    const idsVip = new Set(ARTISTAS_VIP[termino.toLowerCase()] || []);
+    resultsDiv.innerHTML = `
+      <div class="results-meta">
+        <span class="results-count"><strong>${artistas.length}</strong> artistas encontrados</span>
+        <span class="caption">Resultados para "${termino}"</span>
+      </div>
+      <div class="artists-grid">
+        ${artistas.map(a => `
+          <article class="artist-card ${idsVip.has(a.id) ? 'vip' : ''}">
+            ${idsVip.has(a.id) ? '<span class="vip-badge">Destacado</span>' : ''}
+            <div class="artist-image-wrap">
+              <img class="artist-image" src="${a.picture_big || a.picture_medium || 'https://via.placeholder.com/300/171625/2a2738?text='}" alt="${a.name}" loading="lazy" onerror="this.src='https://via.placeholder.com/300/171625/2a2738?text='">
             </div>
-            <h1 class="display-lg">Descubre artistas con <span class="accent">curación</span> personalizada.</h1>
-            <p class="body-md text-muted">Busca por género o nombre. Algunos artistas destacados aparecen siempre al inicio, priorizados manualmente.</p>
-        </header>
+            <div class="artist-meta">
+              <h3 class="artist-name">${a.name}</h3>
+              <span class="artist-fans">${a.nb_fan ? a.nb_fan.toLocaleString('es-ES') + ' fans' : 'Artista'}</span>
+            </div>
+          </article>`).join('')}
+      </div>`;
+  }
 
-        <div class="search-box">
-            <input
-                type="text"
-                id="searchInput"
-                class="search-input"
-                placeholder="Busca un género o artista (jazz, techno, rock...)"
-                autocomplete="off"
-            >
-            <button class="btn-primary" id="searchBtn" onclick="buscarArtistas()">Buscar</button>
-        </div>
+  async function buscarArtistas() {
+    const input = document.getElementById('searchInput');
+    const btn = document.getElementById('searchBtn');
+    const termino = input.value.trim();
+    const resultsDiv = document.getElementById('results');
+    if (!termino) {
+      resultsDiv.innerHTML = `<div class="callout"><div class="error-title">Búsqueda vacía</div><div class="error-body">Escribe un género o artista.</div></div>`;
+      return;
+    }
+    btn.disabled = true;
+    resultsDiv.innerHTML = `<div class="callout"><div class="loading-indicator"><div class="loading-dots"><span></span><span></span><span></span></div>Buscando artistas...</div></div>`;
+    try {
+      mostrarResultados(await buscarArtistasCurados(termino), termino);
+    } catch (e) {
+      console.error(e);
+      resultsDiv.innerHTML = `<div class="callout error"><div class="error-title">Error de conexión</div><div class="error-body">Revisa tu conexión o abre la consola (F12) para ver el detalle.</div></div>`;
+    } finally {
+      btn.disabled = false;
+    }
+  }
 
-        <div id="results"></div>
-    </div>
-
-    <script>
-        // ============================================
-        // ARTISTAS VIP — priorizados manualmente
-        // ============================================
-        const ARTISTAS_VIP = {
-            "jazz": [21822],
-            "techno": [13],
-            "rock": [12],
-            "electronic": [2749]
-        };
-
-        async function buscarArtistasCurados(terminoBusqueda) {
-            try {
-                const respuestaApi = await fetch(
-                    `https://api.deezer.com/search/artist?q=${encodeURIComponent(terminoBusqueda)}`
-                );
-
-                if (!respuestaApi.ok) throw new Error('Error en la búsqueda');
-
-                const datosApi = await respuestaApi.json();
-                let resultadosFinales = datosApi.data;
-
-                const vipsParaEsteTermino = ARTISTAS_VIP[terminoBusqueda.toLowerCase()] || [];
-
-                if (vipsParaEsteTermino.length > 0) {
-                    const promesasVips = vipsParaEsteTermino.map(id =>
-                        fetch(`https://api.deezer.com/artist/${id}`).then(res => res.json())
-                    );
-                    const artistasVip = await Promise.all(promesasVips);
-
-                    const idsVip = new Set(artistasVip.map(v => v.id));
-                    const resultadosRestantes = resultadosFinales.filter(
-                        artista => !idsVip.has(artista.id)
-                    );
-
-                    resultadosFinales = [...artistasVip, ...resultadosRestantes];
-                }
-
-                return resultadosFinales.slice(0, 10);
-            } catch (error) {
-                console.error('Error:', error);
-                throw error;
-            }
-        }
-
-        function mostrarResultados(artistas, terminoBusqueda) {
-            const resultsDiv = document.getElementById('results');
-
-            if (artistas.length === 0) {
-                resultsDiv.innerHTML = `
-                    <div class="callout">
-                        <div class="error-title">Sin resultados</div>
-                        <div class="error-body">No encontramos artistas para "${terminoBusqueda}". Prueba con otro término.</div>
-                    </div>
-                `;
-                return;
-            }
-
-            const vipsParaEsteTermino = ARTISTAS_VIP[terminoBusqueda.toLowerCase()] || [];
-            const idsVip = new Set(vipsParaEsteTermino);
-
-            const html = `
-                <div class="results-meta">
-                    <span class="results-count"><strong>${artistas.length}</strong> artistas encontrados</span>
-                    <span class="caption">Resultados para "${terminoBusqueda}"</span>
-                </div>
-                <div class="artists-grid">
-                    ${artistas.map(artista => {
-                        const esVip = idsVip.has(artista.id);
-                        return `
-                            <article class="artist-card ${esVip ? 'vip' : ''}">
-                                ${esVip ? '<span class="vip-badge">Destacado</span>' : ''}
-                                <div class="artist-image-wrap">
-                                    <img
-                                        class="artist-image"
-                                        src="${artista.picture_big || artista.picture_medium || 'https://via.placeholder.com/300/171625/2a2738?text='}"
-                                        alt="${artista.name}"
-                                        loading="lazy"
-                                        onerror="this.src='https://via.placeholder.com/300/171625/2a2738?text='"
-                                    >
-                                </div>
-                                <div class="artist-meta">
-                                    <h3 class="artist-name">${artista.name}</h3>
-                                    <span class="artist-fans">
-                                        ${artista.nb_fan ? artista.nb_fan.toLocaleString('es-ES') + ' fans' : 'Artista'}
-                                    </span>
-                                </div>
-                            </article>
-                        `;
-                    }).join('')}
-                </div>
-            `;
-
-            resultsDiv.innerHTML = html;
-        }
-
-        async function buscarArtistas() {
-            const input = document.getElementById('searchInput');
-            const btn = document.getElementById('searchBtn');
-            const termino = input.value.trim();
-            const resultsDiv = document.getElementById('results');
-
-            if (!termino) {
-                resultsDiv.innerHTML = `
-                    <div class="callout">
-                        <div class="error-title">Búsqueda vacía</div>
-                        <div class="error-body">Escribe un género o nombre de artista para comenzar.</div>
-                    </div>
-                `;
-                return;
-            }
-
-            btn.disabled = true;
-            resultsDiv.innerHTML = `
-                <div class="callout">
-                    <div class="loading-indicator">
-                        <div class="loading-dots">
-                            <span></span><span></span><span></span>
-                        </div>
-                        Buscando artistas...
-                    </div>
-                </div>
-            `;
-
-            try {
-                const artistas = await buscarArtistasCurados(termino);
-                mostrarResultados(artistas, termino);
-            } catch (error) {
-                resultsDiv.innerHTML = `
-                    <div class="callout error">
-                        <div class="error-title">Error de conexión</div>
-                        <div class="error-body">No pudimos contactar con la API. Inténtalo de nuevo en unos segundos.</div>
-                    </div>
-                `;
-            } finally {
-                btn.disabled = false;
-            }
-        }
-
-        // Búsqueda con Enter
-        document.getElementById('searchInput').addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') buscarArtistas();
-        });
-
-        // Focus inicial
-        window.addEventListener('load', () => {
-            document.getElementById('searchInput').focus();
-        });
-    </script>
-</body>
-</html>
+  document.getElementById('searchInput').addEventListener('keypress', e => { if (e.key === 'Enter') buscarArtistas(); });
+  window.addEventListener('load', () => document.getElementById('searchInput').focus());
+</script>
